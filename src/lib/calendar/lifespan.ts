@@ -1,15 +1,9 @@
-import type {
-  ISODate,
-  LifespanCalculation,
-  Person,
-  VisualisationSettings,
-} from "./types";
+import type { ISODate, LifespanCalculation } from "./types";
 import {
   addYears,
   compareDates,
   daysBetween,
   isValidISODate,
-  todayInTimezone,
 } from "./arithmetic";
 
 // February 29 anniversary convention: when the target year is not a leap year,
@@ -26,7 +20,11 @@ export function computeLifespan(
   today: ISODate,
   lifespanYears: number,
 ): LifespanCalculation {
-  if (!isValidISODate(birthDate) || !isValidISODate(today) || lifespanYears <= 0) {
+  if (
+    !isValidISODate(birthDate) ||
+    !isValidISODate(today) ||
+    lifespanYears <= 0
+  ) {
     return emptyLifespan(birthDate, today);
   }
 
@@ -42,10 +40,13 @@ export function computeLifespan(
   const horizonExceeded = compareDates(today, horizonDate) >= 0;
 
   const daysLived = futureBirth ? 0 : Math.max(rawDaysLived, 0);
-  const elapsedHorizonDays = horizonExceeded ? totalDays : Math.min(daysLived, totalDays);
-  const daysRemaining = horizonExceeded ? 0 : Math.max(totalDays - daysLived, 0);
-  const elapsedPercentage =
-    totalDays > 0 ? elapsedHorizonDays / totalDays : 0;
+  const elapsedHorizonDays = horizonExceeded
+    ? totalDays
+    : Math.min(daysLived, totalDays);
+  const daysRemaining = horizonExceeded
+    ? 0
+    : Math.max(totalDays - daysLived, 0);
+  const elapsedPercentage = totalDays > 0 ? elapsedHorizonDays / totalDays : 0;
 
   let todayIndex: number | null = null;
   if (!futureBirth && !horizonExceeded) {
@@ -86,19 +87,6 @@ function emptyLifespan(
     horizonExceeded: false,
     futureBirth: false,
   };
-}
-
-// Build a lifespan calculation for a person using settings and an injected today
-// (for deterministic tests).
-export function lifespanForPerson(
-  person: Person,
-  settings: Pick<VisualisationSettings, "timezone" | "defaultLifespanYears">,
-  today?: ISODate,
-): LifespanCalculation {
-  const now = today || todayInTimezone(settings.timezone);
-  const lifespanYears =
-    person.lifespanYears > 0 ? person.lifespanYears : settings.defaultLifespanYears;
-  return computeLifespan(person.birthDate, now, lifespanYears);
 }
 
 export function isTodayWithinHorizon(calc: LifespanCalculation): boolean {

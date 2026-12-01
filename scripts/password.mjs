@@ -1,0 +1,10 @@
+import { randomBytes, scryptSync } from "node:crypto";
+import { createInterface } from "node:readline/promises";
+if (!process.stdin.isTTY) throw new Error("Run in an interactive terminal.");
+const rl = createInterface({ input: process.stdin, output: process.stdout });
+console.log("Password input is visible; use a private terminal.");
+const password = await rl.question("New admin password (16+ characters): ");
+rl.close();
+if (password.length < 16) throw new Error("Use at least 16 characters.");
+const salt = randomBytes(16).toString("hex");
+console.log(`scrypt:${salt}:${scryptSync(password, salt, 64).toString("hex")}`);

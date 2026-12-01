@@ -1,27 +1,36 @@
-"use client";
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Plus, X, Download, Circle, Sun, Trash2 } from "lucide-react";
-import { localRepository as repo } from "@/lib/data/local";
-import type { Person, Event, VisualisationSettings } from "@/lib/calendar/types";
-import { lifespanForPerson, todayInTimezone } from "@/lib/calendar";
-import { DaysCanvas } from "@/components/visualisation/DaysCanvas";
-
-const format = (n:number) => n.toLocaleString("en-GB");
-const dateLabel = (d:string) => new Date(d+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
-export default function Home(){
- const [people,setPeople]=useState<Person[]>([]),[events,setEvents]=useState<Event[]>([]),[settings,setSettings]=useState<VisualisationSettings|null>(null),[active,setActive]=useState(""),[selected,setSelected]=useState<string|null>(null),[modal,setModal]=useState<"person"|"event"|null>(null),[error,setError]=useState("");
- const [width,setWidth]=useState(800);const field=useRef<HTMLDivElement>(null);
- useEffect(()=>{Promise.all([repo.getPeople(),repo.getEvents(),repo.updateSettings({})]).then(([p,e,s])=>{setPeople(p);setEvents(e);setSettings(s);setActive(p[0]?.id??"");}).catch(()=>setError("Your browser could not open local storage."));},[]);
- useEffect(()=>{if(!field.current)return;const observer=new ResizeObserver(([e])=>setWidth(Math.floor(e.contentRect.width)));observer.observe(field.current);return()=>observer.disconnect();},[settings,active]);
- const person=people.find(p=>p.id===active);const calc=person&&settings?lifespanForPerson(person,settings):null;const today=settings?todayInTimezone(settings.timezone):"";const milestones=events.filter(e=>e.personIds.includes(active)).sort((a,b)=>a.startDate.localeCompare(b.startDate));
- async function save(form:FormData){try{if(modal==="person"){const p=await repo.createPerson({displayName:String(form.get("name")).trim(),birthDate:String(form.get("birth")),lifespanYears:Number(form.get("years")),relationship:"Self",accentColour:"#aa5d42",sortOrder:people.length,isVisible:true});setPeople([...people,p]);setActive(p.id);setSelected(null);}else{const e=await repo.createEvent({title:String(form.get("title")).trim(),startDate:String(form.get("date")),endDate:null,description:null,category:"milestone",colour:null,visibility:"private",personIds:[active]});setEvents([...events,e]);}setModal(null);setError("");}catch{setError("Could not save. Check that browser storage is available.");}}
- async function exportData(){const blob=new Blob([await repo.exportData()],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="days-backup.json";a.click();URL.revokeObjectURL(url);}
- return <div className="app"><a className="skip" href="#main">Skip to calendar</a><aside><Link className="wordmark" href="/">days<span>●</span></Link><p className="tagline">A little perspective.</p><div className="side-label">YOUR PEOPLE <button aria-label="Add person" onClick={()=>setModal("person")}><Plus size={16}/></button></div><nav>{people.map(p=><button className={active===p.id?"person active":"person"} key={p.id} onClick={()=>{setActive(p.id);setSelected(null);}}><span className="avatar">{p.displayName[0]}</span><span>{p.displayName}<small>{p.relationship}</small></span><span className="person-dot">●</span></button>)}<button className="add-person" onClick={()=>setModal("person")}><Plus size={16}/> Add a person</button></nav><div className="sidebar-bottom"><p>“How we spend our days is,<br/>of course, how we spend our lives.”</p><small>ANNIE DILLARD</small><div className="local"><Circle size={10}/> Saved on this device</div><button onClick={exportData}><Download size={15}/> Export your data</button></div></aside>
- <main id="main"><header><span>YOUR LIFE, IN PERSPECTIVE</span><span><Sun size={15}/> {today?dateLabel(today):"Loading…"}</span></header><section className="intro"><div><div className="eyebrow">ONE DOT. ONE DAY.</div><h1>{person?`${person.displayName}’s life in days.`:"A life, one day at a time."}</h1><p>See the time you’ve lived. Make room for what matters.</p></div><button className="outline" onClick={()=>setModal(person?"event":"person")}>{person?"Add a milestone":"Create your calendar"}<Plus size={16}/></button></section>
- {error&&<p role="alert" className="error">{error}</p>}
- {calc&&person&&settings?<><section className="stats"><div><span>DAYS LIVED</span><strong>{format(calc.daysLived)}<em>days</em></strong><small>A collection of ordinary, extraordinary days.</small></div><div><span>DAYS AHEAD</span><strong>{format(calc.daysRemaining)}<em>days</em></strong><small>Based on a {person.lifespanYears}-year perspective.</small></div><div><span>LIFE IN PROGRESS</span><strong>{(calc.elapsedPercentage*100).toFixed(1)}<em>%</em></strong><div className="progress"><i style={{width:`${calc.elapsedPercentage*100}%`}}/></div></div></section><section className="calendar"><div className="calendar-top"><h2>The big picture</h2><div className="legend"><span><i/>Lived</span><span><i/>Ahead</span><span><i/>Today</span><span><i/>Milestone</span></div></div><div className="date-ends"><span>{dateLabel(person.birthDate)}</span><span>{person.lifespanYears} years · {format(calc.totalDays)} days</span></div><div ref={field} className="dot-field"><DaysCanvas person={person} settings={{...settings,backgroundColour:"#faf9f5",elapsedCircleColour:"#657568",futureCircleColour:"#dedfd7",todayAccent:"#b15435"}} width={width} height={800} selectedDate={selected} onDateSelect={setSelected} eventDates={milestones.map(e=>e.startDate)}/></div><div className="calendar-foot"><span>{selected?dateLabel(selected):"Every small circle is a day. Select one to explore."}</span><button onClick={()=>setSelected(today)}>Find today <ArrowUpRight size={15}/></button></div></section><section className="milestones"><div><div className="eyebrow">THE DAYS THAT STAY</div><h2>Your milestones</h2><p>Some days change everything.<br/>Keep them in the picture.</p><button className="text-button" onClick={()=>setModal("event")}>Add a milestone <Plus size={16}/></button></div><div className="event-list">{milestones.length?milestones.map(e=><div className="event" key={e.id}><button onClick={()=>setSelected(e.startDate)}><span className="event-mark">✳</span><span><strong>{e.title}</strong><small>{dateLabel(e.startDate)}</small></span></button><button aria-label={`Delete ${e.title}`} onClick={async()=>{await repo.deleteEvent(e.id);setEvents(events.filter(v=>v.id!==e.id));}}><Trash2 size={15}/></button></div>):<div className="empty-events"><span>✳</span><p>A first step. A new chapter. A person met.<br/>Which day would you like to remember?</p></div>}</div></section></>:<div className="onboarding"><div className="demo-dots" aria-hidden="true"/><h2>Your days deserve a little space.</h2><p>Start with your name and birthday. Your calendar stays in this browser, on this device.</p><button className="primary" onClick={()=>setModal("person")}>Create your calendar <ArrowUpRight size={17}/></button></div>}
- <footer><span>A perspective, not a prediction. There is no ordinary day.</span><span>Made for a life well lived.</span></footer></main>
- {modal&&<div className="modal-backdrop" onClick={()=>setModal(null)}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={e=>e.stopPropagation()}><button className="close" aria-label="Close dialog" onClick={()=>setModal(null)}><X size={20}/></button><div className="eyebrow">MAKE IT PERSONAL</div><h2 id="dialog-title">{modal==="person"?"A life to remember.":"Mark a meaningful day."}</h2><form action={save}>{modal==="person"?<><label>Name<input name="name" autoFocus required maxLength={50} placeholder="Your name"/></label><label>Date of birth<input name="birth" type="date" required max={today}/></label><label>Life perspective (years)<input name="years" type="number" min="1" max="120" defaultValue="90" required/></label><p className="hint">An adjustable horizon for reflection, never a prediction.</p></>:<><label>Milestone title<input name="title" autoFocus required maxLength={100} placeholder="A new chapter"/></label><label>Date<input name="date" type="date" defaultValue={selected??today} required min={person?.birthDate} max={calc?.horizonDate}/></label></>}<button className="primary" type="submit">{modal==="person"?"Create calendar":"Save milestone"}<ArrowUpRight size={16}/></button></form></section></div>}
- </div>;
+import { connection } from "next/server";
+import { configuration } from "@/lib/server/config";
+import { listEvents } from "@/lib/server/db";
+import { todayInTimezone } from "@/lib/calendar";
+import Timeline from "@/components/Timeline";
+export default async function Page() {
+  await connection();
+  let data;
+  try {
+    const c = configuration();
+    data = { c, events: await listEvents() };
+  } catch {
+    data = null;
+  }
+  if (!data)
+    return (
+      <main className="container state">
+        <h1>days.</h1>
+        <p>The timeline is temporarily unavailable. Please try again later.</p>
+        <Link href="/">Try again</Link>
+      </main>
+    );
+  return (
+    <main className="container">
+      {!data.events.length && (
+        <p className="notice">No significant events have been published yet.</p>
+      )}
+      <Timeline
+        {...data.c}
+        events={data.events}
+        initialToday={todayInTimezone(data.c.timezone)}
+      />
+    </main>
+  );
 }

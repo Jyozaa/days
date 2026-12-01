@@ -1,5 +1,10 @@
 import type { ISODate } from "./types";
-import { addDays, compareDates, daysBetween, isValidISODate } from "./arithmetic";
+import {
+  addDays,
+  compareDates,
+  daysBetween,
+  isValidISODate,
+} from "./arithmetic";
 
 // Map a calendar date to its zero-based circle index within the lifespan range.
 // Returns null when the date falls outside [birthDate, horizonDate).
@@ -8,10 +13,17 @@ export function dateToIndex(
   birthDate: ISODate,
   horizonDate: ISODate,
 ): number | null {
-  if (!isValidISODate(date) || !isValidISODate(birthDate) || !isValidISODate(horizonDate)) {
+  if (
+    !isValidISODate(date) ||
+    !isValidISODate(birthDate) ||
+    !isValidISODate(horizonDate)
+  ) {
     return null;
   }
-  if (compareDates(date, birthDate) < 0 || compareDates(date, horizonDate) >= 0) {
+  if (
+    compareDates(date, birthDate) < 0 ||
+    compareDates(date, horizonDate) >= 0
+  ) {
     return null;
   }
   return daysBetween(birthDate, date);
@@ -36,7 +48,11 @@ export function roundTripIndex(
   birthDate: ISODate,
   horizonDate: ISODate,
 ): boolean {
-  const date = indexToDate(index, birthDate, daysBetween(birthDate, horizonDate));
+  const date = indexToDate(
+    index,
+    birthDate,
+    daysBetween(birthDate, horizonDate),
+  );
   if (!date) return false;
   return dateToIndex(date, birthDate, horizonDate) === index;
 }
@@ -49,7 +65,9 @@ export function roundTripDate(
 ): boolean {
   const index = dateToIndex(date, birthDate, horizonDate);
   if (index === null) return false;
-  return indexToDate(index, birthDate, daysBetween(birthDate, horizonDate)) === date;
+  return (
+    indexToDate(index, birthDate, daysBetween(birthDate, horizonDate)) === date
+  );
 }
 
 export function validateMappings(

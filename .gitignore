@@ -55,3 +55,8 @@ Thumbs.db
 
 # TypeScript incremental cache
 *.tsbuildinfo
+
+# Private configuration and SQLite databases
+*.db
+*.db-*
+private/

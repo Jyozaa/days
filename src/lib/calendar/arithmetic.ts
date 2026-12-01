@@ -38,7 +38,9 @@ export function civilFromDays(z: number): { y: number; m: number; d: number } {
   return { y: m <= 2 ? y + 1 : y, m, d };
 }
 
-export function parseISODate(value: string): { y: number; m: number; d: number } | null {
+export function parseISODate(
+  value: string,
+): { y: number; m: number; d: number } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!m) return null;
   const y = Number(m[1]);
@@ -121,60 +123,30 @@ export function todayInTimezone(timezone: string): ISODate {
     day: "2-digit",
   });
   const parts = formatter.formatToParts(now);
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value || 0);
   const y = get("year");
   const m = get("month");
   const d = get("day");
   return formatISODate(y, m, d);
 }
 
-// Milliseconds until the next midnight in the configured timezone, used to
-// schedule automatic daily progression.
+// Find the next change of civil date, including DST transitions.
 export function msUntilMidnight(timezone: string): number {
-  const now = new Date();
-  const formatter = new Intl.DateTimeFormat("en-CA", {
+  const now = Date.now();
+  const fmt = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
   });
-  const parts = formatter.formatToParts(now);
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
-  const y = get("year");
-  const m = get("month");
-  const d = get("day");
-  // Build next midnight in the target timezone, then convert to local ms.
-  const nextDay = addDays(formatISODate(y, m, d), 1);
-  if (!nextDay) return 86400000;
-  const [ny, nm, nd] = nextDay.split("-").map(Number);
-  // Construct midnight in the target timezone by formatting a local candidate and
-  // adjusting; simpler: compute ms to next local day boundary then correct via TZ.
-  const target = new Date(
-    Date.UTC(ny, nm - 1, nd, 0, 0, 0, 0),
-  );
-  // Offset correction: find the UTC instant whose wall-clock in `timezone` is next midnight.
-  // Iterate a small correction window.
-  let candidate = target.getTime();
-  for (let i = 0; i < 3; i++) {
-    const check = todayInTimezoneOffset(candidate, timezone);
-    if (check === nextDay) break;
-    candidate += 3600000; // step an hour
+  const day = fmt.format(now);
+  let low = now,
+    high = now + 27 * 3600000;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (fmt.format(mid) === day) low = mid;
+    else high = mid;
   }
-  return Math.max(candidate - now.getTime(), 0);
-}
-
-function todayInTimezoneOffset(ms: number, timezone: string): ISODate {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const parts = formatter.formatToParts(new Date(ms));
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
-  return formatISODate(get("year"), get("month"), get("day"));
+  return high - now;
 }

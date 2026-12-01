@@ -1,0 +1,3 @@
+Screenshots use a fictional birth date and a demonstration event, with no private seed data. Desktop: 1280×800. Mobile: 390×844. Admin: 1280px wide, full page.
+
+Reference inspected in the shared browser at the same viewport sizes. Verified Open Sans, 48px/48px heading, 17.6px/25.6px paragraph, white background, 60% desktop width, 88% mobile width, 10px dots and 8px gaps, and 12px progress bar. The shorter original explanation and `days.` heading intentionally differ in content, so the calendar starts one line earlier on desktop. The additional pre-birth days also change the number of rows and initial colours.

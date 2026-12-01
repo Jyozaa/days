@@ -1,67 +1,17 @@
-import {
-  describe,
-  expect,
-  it,
-} from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   addDays,
   addYears,
   computeLifespan,
   daysBetween,
-  daysSinceAllAlive,
   dateToIndex,
-  daysOverlapping,
   indexToDate,
   isValidISODate,
-  buildPersonRanges,
   roundTripDate,
   roundTripIndex,
   validateMappings,
-  eventToIndices,
-  isEventOnDate,
   isLeapYear,
 } from "@/lib/calendar";
-import type { Person } from "@/lib/calendar/types";
-
-// Fictional deterministic profiles (never real family data).
-const ALICE: Person = {
-  id: "p1",
-  displayName: "Alice",
-  relationship: "Self",
-  birthDate: "1990-03-15",
-  lifespanYears: 30,
-  accentColour: "#AF674B",
-  sortOrder: 1,
-  isVisible: true,
-  createdAt: "2024-01-01T00:00:00Z",
-  updatedAt: "2024-01-01T00:00:00Z",
-};
-
-const BOB: Person = {
-  id: "p2",
-  displayName: "Bob",
-  relationship: "Brother",
-  birthDate: "1988-07-04",
-  lifespanYears: 30,
-  accentColour: "#62645F",
-  sortOrder: 2,
-  isVisible: true,
-  createdAt: "2024-01-01T00:00:00Z",
-  updatedAt: "2024-01-01T00:00:00Z",
-};
-
-const LEAP_BABY: Person = {
-  id: "p3",
-  displayName: "Leap",
-  relationship: "Sister",
-  birthDate: "2000-02-29",
-  lifespanYears: 24,
-  accentColour: "#777970",
-  sortOrder: 3,
-  isVisible: true,
-  createdAt: "2024-01-01T00:00:00Z",
-  updatedAt: "2024-01-01T00:00:00Z",
-};
 
 const today = "2025-06-10";
 
@@ -141,7 +91,7 @@ describe("lifespan calculation", () => {
   });
 
   it("classifies today within horizon", () => {
-    const calc = computeLifespan(ALICE.birthDate, today, 100);
+    const calc = computeLifespan("1990-03-15", today, 100);
     expect(calc.futureBirth).toBe(false);
     expect(calc.horizonExceeded).toBe(false);
     expect(calc.todayIndex).not.toBeNull();
@@ -235,72 +185,8 @@ describe("date/index mappings", () => {
   });
 });
 
-describe("family overlap calculations", () => {
-  const ranges = (people: Person[]) =>
-    people.map((p) => ({
-      personId: p.id,
-      displayName: p.displayName,
-      birthDate: p.birthDate,
-      horizonDate: addYears(p.birthDate, p.lifespanYears)!,
-      daysLived: computeLifespan(p.birthDate, today, p.lifespanYears).daysLived,
-    }));
-
-  it("computes overlapping days between two lives", () => {
-    const [a, b] = ranges([ALICE, BOB]);
-    const overlap = daysOverlapping(a, b);
-    expect(overlap).toBeGreaterThan(0);
-    const bobHorizon = addYears(BOB.birthDate, BOB.lifespanYears)!;
-    expect(overlap).toBe(daysBetween(ALICE.birthDate, bobHorizon));
-  });
-
-  it("returns zero overlap when lives never coincide", () => {
-    const early = {
-      personId: "e1",
-      displayName: "Early",
-      birthDate: "1900-01-01",
-      horizonDate: "1910-01-01",
-      daysLived: 0,
-    };
-    const late = {
-      personId: "l1",
-      displayName: "Late",
-      birthDate: "2000-01-01",
-      horizonDate: "2010-01-01",
-      daysLived: 0,
-    };
-    expect(daysOverlapping(early, late)).toBe(0);
-  });
-
-  it("daysSinceAllAlive is from latest birth to earliest horizon", () => {
-    const all = ranges([ALICE, BOB]);
-    const since = daysSinceAllAlive(all);
-    const latestBirth = ALICE.birthDate; // 1990-03-15 > 1988-07-04
-    const earliestHorizon = addYears(BOB.birthDate, BOB.lifespanYears)!; // 2018-07-04 vs 2020-03-15
-    expect(since).toBe(daysBetween(latestBirth, earliestHorizon));
-  });
-
-  it("daysSinceAllAlive is zero when no common overlap", () => {
-    const all = [
-      { personId: "a", displayName: "A", birthDate: "1900-01-01", horizonDate: "1905-01-01", daysLived: 0 },
-      { personId: "b", displayName: "B", birthDate: "2000-01-01", horizonDate: "2005-01-01", daysLived: 0 },
-    ];
-    expect(daysSinceAllAlive(all)).toBe(0);
-  });
-
-  it("builds person ranges from people and calcs", () => {
-    const calcs = new Map(
-      [ALICE, BOB].map((p) => [p.id, { horizonDate: addYears(p.birthDate, p.lifespanYears)!, daysLived: 5 }]),
-    );
-    const built = buildPersonRanges([ALICE, BOB], calcs);
-    expect(built).toHaveLength(2);
-    expect(built[0].daysLived).toBe(5);
-    expect(built[0].horizonDate).toBe(addYears(ALICE.birthDate, ALICE.lifespanYears)!);
-    expect(built.map((b) => b.personId)).toEqual([ALICE.id, BOB.id]);
-  });
-});
-
 describe("leap day birthday handling", () => {
-  const leapHorizon = addYears(LEAP_BABY.birthDate, LEAP_BABY.lifespanYears)!;
+  const leapHorizon = addYears("2000-02-29", 24)!;
   it("leap-day birth date horizon stays Feb 29 in leap target years", () => {
     expect(leapHorizon).toBe("2024-02-29");
   });
@@ -312,36 +198,6 @@ describe("leap day birthday handling", () => {
     const calc = computeLifespan("2000-02-29", today, 24);
     expect(calc.totalDays).toBeGreaterThan(0);
     expect(calc.horizonDate).toBe("2024-02-29");
-  });
-});
-
-describe("event mapping", () => {
-  const birth = "2000-01-01";
-  const horizon = "2005-01-01";
-
-  it("single-day event maps to one circle", () => {
-    const indices = eventToIndices("2000-06-15", null, birth, horizon);
-    expect(indices).toEqual([dateToIndex("2000-06-15", birth, horizon)]);
-    expect(indices.length).toBe(1);
-  });
-
-  it("inclusive date-range event maps consecutive circles", () => {
-    const indices = eventToIndices("2000-06-15", "2000-06-17", birth, horizon);
-    expect(indices).toEqual([166, 167, 168]); // Jun 15 is day 166 of leap year 2000
-  });
-
-  it("event clamped outside lifespan covers overlapping circles only", () => {
-    const indices = eventToIndices("1999-12-01", "2000-01-05", birth, horizon);
-    expect(indices[0]).toBe(0);
-    expect(indices[indices.length - 1]).toBe(4);
-  });
-
-  it("isEventOnDate inclusive of start and end", () => {
-    expect(isEventOnDate("2000-06-15", "2000-06-17", "2000-06-15")).toBe(true);
-    expect(isEventOnDate("2000-06-15", "2000-06-17", "2000-06-17")).toBe(true);
-    expect(isEventOnDate("2000-06-15", "2000-06-17", "2000-06-14")).toBe(false);
-    expect(isEventOnDate("2000-06-15", null, "2000-06-15")).toBe(true);
-    expect(isEventOnDate("2000-06-15", null, "2000-06-16")).toBe(false);
   });
 });
 
