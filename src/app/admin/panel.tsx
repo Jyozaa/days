@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import type { TimelineEvent } from "@/lib/events";
 import { validateImport } from "@/lib/events";
+import MediaEditor from "./media-editor";
+import type { EventMedia } from "@/lib/media";
 const empty = { date: "", title: "", description: "", url: "" };
 export default function Admin({ authenticated }: { authenticated: boolean }) {
   const [logged, setLogged] = useState(authenticated),
@@ -15,6 +17,9 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
     [reverse, setReverse] = useState(false),
     [from, setFrom] = useState(""),
     [to, setTo] = useState("");
+  const [media, setMedia] = useState<EventMedia[]>([]),
+    [uploading, setUploading] = useState(false);
+  const saving = useRef(false);
   const load = useCallback(async () => {
     const r = await fetch("/api/admin", { cache: "no-store" });
     const data = await r.json();
@@ -30,13 +35,29 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
       fetch("/api/admin", { cache: "no-store", signal: controller.signal })
         .then(async (r) => {
           const data = await r.json();
-          if (!r.ok) throw new Error(data.error);
+          if (!r.ok) {
+            if (r.status === 401) setLogged(false);
+            throw new Error(data.error);
+          }
           setEvents(data);
         })
         .catch((e) => {
           if (e.name !== "AbortError") setMessage(e.message);
         });
-      return () => controller.abort();
+      const check = () => {
+        fetch("/api/admin", { cache: "no-store", signal: controller.signal })
+          .then((r) => {
+            if (r.status === 401) setLogged(false);
+          })
+          .catch(() => {});
+      };
+      const timer = setInterval(check, 60000);
+      window.addEventListener("focus", check);
+      return () => {
+        controller.abort();
+        clearInterval(timer);
+        window.removeEventListener("focus", check);
+      };
     }
   }, [logged, load]);
   async function mutate(body: unknown) {
@@ -67,6 +88,9 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
         days. <span>admin</span>
       </h1>
       <Link href="/">View timeline</Link>
+      <p className="admin-notice">
+        All published events and media are publicly visible.
+      </p>
       {message && <p role="status">{message}</p>}
       {!logged ? (
         <form
@@ -90,12 +114,12 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
               required
             />
           </label>
-          <button disabled={busy}>Log in</button>
+          <button disabled={busy || uploading}>Log in</button>
         </form>
       ) : (
         <>
           <button
-            disabled={busy}
+            disabled={busy || uploading}
             onClick={async () => {
               try {
                 await mutate({ action: "logout" });
@@ -111,14 +135,23 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (saving.current || uploading) return;
+              saving.current = true;
               try {
-                await mutate({ action: "save", id, event: draft });
+                await mutate({
+                  action: "save",
+                  id,
+                  event: { ...draft, media },
+                });
+                setMedia([]);
                 setDraft(empty);
                 setId(undefined);
                 await load();
                 setMessage("Event saved.");
               } catch (e) {
                 report(e);
+              } finally {
+                saving.current = false;
               }
             }}
           >
@@ -134,6 +167,7 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
                 {label}
                 {type === "textarea" ? (
                   <textarea
+                    disabled={busy || uploading}
                     value={draft[key]}
                     maxLength={5000}
                     onChange={(e) =>
@@ -142,6 +176,7 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
                   />
                 ) : (
                   <input
+                    disabled={busy || uploading}
                     type={type}
                     value={draft[key]}
                     required={key === "date" || key === "title"}
@@ -153,12 +188,24 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
                 )}
               </label>
             ))}
-            <button disabled={busy}>Save event</button>
+            <MediaEditor
+              media={media}
+              onChange={setMedia}
+              disabled={busy || uploading}
+              onBusy={setUploading}
+              mutate={mutate}
+              onError={report}
+            />
+            <button className="primary" disabled={busy || uploading}>
+              Save event
+            </button>
             {id && (
               <button
                 type="button"
+                disabled={busy || uploading}
                 onClick={() => {
                   setDraft(empty);
+                  setMedia([]);
                   setId(undefined);
                 }}
               >
@@ -166,6 +213,36 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
               </button>
             )}
           </form>
+          <details className="storage-maintenance">
+            <summary>Storage maintenance</summary>
+            <p>
+              Unreferenced managed uploads older than 24 hours can be
+              permanently deleted. JSON backups do not contain the files.
+              External files are never deleted.
+            </p>
+            <button
+              className="destructive"
+              disabled={busy || uploading}
+              onClick={async () => {
+                if (
+                  !confirm(
+                    "Permanently delete up to 50 unreferenced uploads older than 24 hours?",
+                  )
+                )
+                  return;
+                try {
+                  const result = await mutate({ action: "cleanup-uploads" });
+                  setMessage(
+                    `${result.removed} files deleted; ${result.failed} failed and remain queued for retry.`,
+                  );
+                } catch (e) {
+                  report(e);
+                }
+              }}
+            >
+              Clean unused uploads
+            </button>
+          </details>
           <h2>Published events</h2>
           <label>
             Search
@@ -222,7 +299,7 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
           <label>
             Import JSON (identical events are skipped)
             <input
-              disabled={busy}
+              disabled={busy || uploading}
               type="file"
               accept="application/json,.json"
               onChange={async (e) => {
@@ -278,9 +355,15 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
                   )}
                   <div>
                     <button
-                      disabled={busy}
+                      disabled={busy || uploading}
                       onClick={() => {
+                        if (
+                          (id || draft.title || media.length) &&
+                          !confirm("Discard the current unsaved draft?")
+                        )
+                          return;
                         setId(e.id);
+                        setMedia(e.media ?? []);
                         setDraft({
                           date: e.date,
                           title: e.title,
@@ -293,7 +376,8 @@ export default function Admin({ authenticated }: { authenticated: boolean }) {
                       Edit
                     </button>
                     <button
-                      disabled={busy}
+                      className="destructive"
+                      disabled={busy || uploading}
                       onClick={async () => {
                         if (!confirm(`Delete “${e.title}”?`)) return;
                         try {

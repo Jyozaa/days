@@ -103,12 +103,15 @@ test("canvas interaction, responsive mapping, daily update and screenshots", asy
   await page.locator(".timeline").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog")).toContainText("2 January 1999");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toContainText("A beginning (demonstration)");
   await page.keyboard.press("Escape");
   await page.clock.install({ time: new Date("2026-06-01T22:59:59Z") });
   await page.reload();
   await expect(page.locator("canvas").first()).toBeVisible();
-  await page.clock.runFor(2500);
+  await page.clock.fastForward(65000);
   await page.getByRole("button", { name: "Scroll to today" }).click();
   await expect(page.locator(".sr-only")).toContainText("2 June 2026");
   await page.clock.resume();
@@ -124,4 +127,22 @@ test("canvas interaction, responsive mapping, daily update and screenshots", asy
   await page.screenshot({ path: "screenshots/admin.png", fullPage: true });
 });
 
-test('touch selects a square event after mobile resize',async({browser})=>{const context=await browser.newContext({hasTouch:true,viewport:{width:390,height:844},baseURL:process.env.DAYS_TEST_URL||'http://localhost:3011'});const page=await context.newPage();await page.goto('/');await page.locator('canvas').first().tap({position:{x:1,y:1}});await expect(page.getByRole('dialog')).toContainText('A beginning (demonstration)');await context.close();});
+test("touch selects a square event after mobile resize", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+    baseURL: process.env.DAYS_TEST_URL || "http://localhost:3011",
+  });
+  const page = await context.newPage();
+  await page.goto("/");
+  await page
+    .locator("canvas")
+    .first()
+    .tap({ position: { x: 1, y: 1 } });
+  await expect(page.getByRole("dialog")).toContainText(
+    "A beginning (demonstration)",
+  );
+  await context.close();
+});

@@ -1,5 +1,7 @@
 import "server-only";
 import { createHmac, scryptSync, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
+import { randomUUID } from "node:crypto";
 import { db } from "./db";
 export const cookieName = "days_session";
 const secret = () => {
@@ -47,23 +49,48 @@ export function verifyPassword(password: unknown) {
 export function sameOrigin(request: Request) {
   return request.headers.get("origin") === new URL(request.url).origin;
 }
-export async function consumeLoginAttempt(now = Date.now()) {
-  // Global single-admin limit cannot be evaded with spoofed forwarding headers.
+export function clientIdentity(request: Request, cookie?: string) {
+  // Vercel overwrites this header at its edge. Never use generic X-Forwarded-For.
+  const ip =
+    process.env.VERCEL === "1"
+      ? request.headers.get("x-vercel-forwarded-for")?.trim()
+      : null;
+  if (ip && isIP(ip)) return { key: sign("ip:" + ip), cookie: null };
+  // Outside a trusted edge, use a signed browser identifier plus the global cap.
+  const [id, signature] = (cookie || "").split(".");
+  if (id && /^[a-f0-9-]{36}$/.test(id) && signature === sign("client:" + id))
+    return { key: sign("client-key:" + id), cookie: null };
+  const next = randomUUID();
+  return {
+    key: sign("client-key:" + next),
+    cookie: next + "." + sign("client:" + next),
+  };
+}
+export async function consumeLoginAttempt(now = Date.now(), client = "local") {
   const tx = await db().transaction("write");
   try {
-    const result = await tx.execute({
-      sql: "SELECT attempts,expires FROM login_attempts WHERE key=?",
-      args: ["admin"],
-    });
-    const row = result.rows[0];
-    if (row && Number(row.expires) > now && Number(row.attempts) >= 10) {
-      await tx.commit();
-      return false;
-    }
     await tx.execute({
-      sql: "INSERT INTO login_attempts(key,attempts,expires) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN expires<=? THEN 1 ELSE attempts+1 END,expires=CASE WHEN expires<=? THEN ? ELSE expires END",
-      args: ["admin", now + 900_000, now, now, now + 900_000],
+      sql: "DELETE FROM login_attempts WHERE expires<=?",
+      args: [now],
     });
+    for (const [key, limit] of [
+      ["global", 100],
+      ["client:" + client, 10],
+    ] as const) {
+      const r = await tx.execute({
+        sql: "SELECT attempts FROM login_attempts WHERE key=?",
+        args: [key],
+      });
+      if (Number(r.rows[0]?.attempts ?? 0) >= limit) {
+        await tx.commit();
+        return false;
+      }
+    }
+    for (const key of ["global", "client:" + client])
+      await tx.execute({
+        sql: "INSERT INTO login_attempts(key,attempts,expires) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET attempts=attempts+1",
+        args: [key, now + 900_000],
+      });
     await tx.commit();
     return true;
   } finally {

@@ -69,7 +69,7 @@ describe("published event validation", () => {
   it("imports exports while ignoring database ids", () => {
     expect(
       validateImport(JSON.parse(JSON.stringify([{ ...event, id: 1 }]))),
-    ).toEqual([event]);
+    ).toEqual([{ ...event, media: [] }]);
     expect(() => validateImport({})).toThrow();
   });
 });

@@ -6,6 +6,7 @@ import {
   todayInTimezone,
   computeLifespan,
 } from "@/lib/calendar";
+import MediaGallery from "./MediaGallery";
 import { groupEvents, type TimelineEvent } from "@/lib/events";
 import { gridLayout, hitDay, position, timelineRange } from "@/lib/timeline";
 const CHUNK = 36; // 648px chunks; backing stores exist only near the viewport.
@@ -76,9 +77,15 @@ function Chunk({
                   : i < todayIndex
                     ? "#BFBFBF"
                     : "#F4F4F5";
-          if (eventIndices.has(i) && i !== todayIndex)
+          if (eventIndices.has(i)) {
+            ctx.fillStyle = "#262626";
             ctx.fillRect(p.x, y, 10, 10);
-          else {
+            if (i === todayIndex) {
+              ctx.strokeStyle = "#FB923C";
+              ctx.lineWidth = 1;
+              ctx.strokeRect(p.x + 0.5, y + 0.5, 9, 9);
+            }
+          } else {
             ctx.beginPath();
             ctx.arc(p.x + 5, y + 5, 5, 0, Math.PI * 2);
             ctx.fill();
@@ -111,6 +118,8 @@ function Chunk({
       total,
       eventIndices,
     );
+    e.currentTarget.style.cursor =
+      i !== null && eventIndices.has(i) ? "pointer" : "default";
     onPoint(i ?? -1, e.clientX, e.clientY, click);
   }
   return (
@@ -171,10 +180,12 @@ export default function Timeline({
   }, []);
   useEffect(() => {
     const tick = () => setToday(todayInTimezone(timezone));
-    const timer = setInterval(tick, 1000);
+    const timer = setInterval(tick, 60000);
+    window.addEventListener("focus", tick);
     document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
+      window.removeEventListener("focus", tick);
       document.removeEventListener("visibilitychange", tick);
     };
   }, [timezone]);
@@ -191,12 +202,13 @@ export default function Timeline({
     });
   }
   function point(i: number, x: number, y: number, click: boolean) {
-    setHover(i < 0 ? null : { i, x, y });
-    if (click && i >= 0) {
+    if (click) {
+      if (!eventIndices.has(i)) return;
+      setHover(null);
       setFocus(i);
       setSelected(i);
       dialog.current?.showModal();
-    }
+    } else setHover(i < 0 ? null : { i, x, y });
   }
   const current = hover ? addDays(range.start, hover.i)! : null,
     chosen = selected === null ? null : addDays(range.start, selected)!;
@@ -205,12 +217,10 @@ export default function Timeline({
       <header className="header">
         <h1>days.</h1>
         <p>
-          This is my life, day by day, with a horizon of {years} years. Darker
-          grey circles are days lived; lighter circles are days ahead. Black
-          squares mark significant events. The orange circle is today. Days
-          before my birth are shown in a separate shade of grey and don’t count
-          towards my life progress. This is a little perspective, not a
-          prediction.{" "}
+          A representation of my life, one day at a time, assuming I live to{" "}
+          {years}. Darker circles represent days lived, lighter circles
+          represent days ahead, and black squares mark moments worth
+          remembering.{" "}
           <button
             className="inline"
             onClick={() => {
@@ -244,7 +254,7 @@ export default function Timeline({
         className="timeline"
         tabIndex={0}
         role="group"
-        aria-label="Life calendar. Arrow keys navigate days. Enter opens details."
+        aria-label="Life calendar. Arrow keys navigate days. Enter opens event details."
         onKeyDown={(e) => {
           const move: Record<string, number> = {
             ArrowRight: 1,
@@ -265,8 +275,10 @@ export default function Timeline({
           }
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setSelected(focus);
-            dialog.current?.showModal();
+            if (eventIndices.has(focus)) {
+              setSelected(focus);
+              dialog.current?.showModal();
+            }
           }
         }}
       >
@@ -327,13 +339,23 @@ export default function Timeline({
           {grouped.get(current)?.map((e) => (
             <div key={e.id}>
               <strong>{e.title}</strong>
-              {e.description && <p>{e.description}</p>}
+              {e.description && (
+                <p>
+                  {e.description.slice(0, 160)}
+                  {e.description.length > 160 ? "…" : ""}
+                </p>
+              )}
             </div>
           ))}
         </div>
       )}
       <dialog
         ref={dialog}
+        aria-label="Event details"
+        onClose={() => {
+          setSelected(null);
+          field.current?.focus({ preventScroll: true });
+        }}
         onClick={(e) => {
           if (e.target === e.currentTarget) dialog.current?.close();
         }}
@@ -344,28 +366,22 @@ export default function Timeline({
         {chosen && (
           <>
             <h2>{label(chosen)}</h2>
-            {grouped.get(chosen)?.length ? (
+            {grouped.get(chosen)?.length &&
               grouped.get(chosen)!.map((e) => (
                 <article key={e.id}>
                   <h3>{e.title}</h3>
                   {e.description && <p>{e.description}</p>}
+                  <MediaGallery media={e.media ?? []} />
                   {e.url && (
                     <a href={e.url} target="_blank" rel="noopener noreferrer">
                       Read more
                     </a>
                   )}
                 </article>
-              ))
-            ) : (
-              <p>One day in the picture.</p>
-            )}
+              ))}
           </>
         )}
       </dialog>
-      <footer>
-        Inspired by{" "}
-        <a href="https://days.rory.codes/">Rory Flint’s Day by Day</a>.
-      </footer>
     </>
   );
 }

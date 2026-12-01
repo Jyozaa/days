@@ -85,3 +85,113 @@ describe("admin security", () => {
     expect(await consumeLoginAttempt(900101)).toBe(true);
   });
 });
+
+describe("additive media migration and transaction safety", () => {
+  it("preserves existing events when initialisation runs again", async () => {
+    const before = await listEvents();
+    await db().executeMultiple(readFileSync("scripts/schema.sql", "utf8"));
+    expect(await listEvents()).toEqual(before);
+  });
+  it("persists order, edits and imports media without silently losing data", async () => {
+    const media = [
+      {
+        type: "image" as const,
+        url: "https://media.example.test/a.png",
+        storageId: null,
+        alt: "A",
+      },
+      {
+        type: "video" as const,
+        url: "https://media.example.test/b.mp4",
+        storageId: null,
+        alt: "B",
+      },
+    ];
+    const e = {
+      date: "1999-01-01",
+      title: "Gallery",
+      description: null,
+      url: null,
+      media,
+    };
+    const id = await saveEvent(e);
+    expect((await listEvents()).find((e) => e.id === id)?.media).toEqual(media);
+    await saveEvent({ ...e, media: [media[1], media[0]] }, id);
+    expect((await listEvents()).find((e) => e.id === id)?.media?.[0].type).toBe(
+      "video",
+    );
+    expect(await importEvents([{ ...e, media: [media[1], media[0]] }])).toBe(0);
+    await expect(
+      saveEvent(
+        {
+          ...e,
+          title: "Should roll back",
+          media: [{ ...media[0], storageId: "days/missing.png" }],
+        },
+        id,
+      ),
+    ).rejects.toThrow("not verified");
+    expect((await listEvents()).find((e) => e.id === id)?.title).toBe(
+      "Gallery",
+    );
+    await saveEvent({ ...e, media: [] }, id);
+    expect((await listEvents()).find((e) => e.id === id)?.media).toEqual([]);
+  });
+  it("rolls back an entire import if any media reference is invalid", async () => {
+    const count = (await listEvents()).length;
+    await expect(
+      importEvents([
+        {
+          date: "2002-01-01",
+          title: "Import rollback",
+          description: null,
+          url: null,
+        },
+        {
+          date: "2002-01-02",
+          title: "Invalid media",
+          description: null,
+          url: null,
+          media: [
+            {
+              type: "image",
+              url: "https://media.example.test/missing.png",
+              storageId: "days/missing.png",
+              alt: "",
+            },
+          ],
+        },
+      ]),
+    ).rejects.toThrow();
+    expect((await listEvents()).length).toBe(count);
+  });
+  it("combines per-client and broad login limits", async () => {
+    await db().execute("DELETE FROM login_attempts");
+    for (let i = 0; i < 10; i++)
+      expect(await consumeLoginAttempt(100, "one")).toBe(true);
+    expect(await consumeLoginAttempt(100, "one")).toBe(false);
+    expect(await consumeLoginAttempt(100, "two")).toBe(true);
+    for (let i = 0; i < 89; i++)
+      expect(await consumeLoginAttempt(100, "different" + i)).toBe(true);
+    expect(await consumeLoginAttempt(100, "new-client")).toBe(false);
+    expect(await consumeLoginAttempt(900101, "one")).toBe(true);
+  });
+  it("ignores spoofed forwarding headers outside Vercel", async () => {
+    const { clientIdentity } = await import("@/lib/server/security");
+    delete process.env.VERCEL;
+    const req = new Request("http://localhost", {
+      headers: {
+        "x-forwarded-for": "1.2.3.4",
+        "x-vercel-forwarded-for": "1.2.3.4",
+      },
+    });
+    const id = clientIdentity(req);
+    expect(id.cookie).toBeTruthy();
+    expect(
+      clientIdentity(new Request("http://localhost"), id.cookie!).key,
+    ).toBe(id.key);
+    process.env.VERCEL = "1";
+    expect(clientIdentity(req).key).toBe(clientIdentity(req).key);
+    delete process.env.VERCEL;
+  });
+});
